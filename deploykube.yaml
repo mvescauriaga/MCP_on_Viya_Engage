@@ -1,0 +1,176 @@
+apiVersion: v1
+kind: Service
+metadata:
+  name: sas-mcp-server
+  namespace: viya
+  labels:
+    app.kubernetes.io/name: sas-mcp-server
+spec:
+  ports:
+  - name: http
+    protocol: TCP
+    port: 8134
+    targetPort: 8134
+  selector:
+    app.kubernetes.io/name: sas-mcp-server
+  type: ClusterIP
+---
+apiVersion: projectcontour.io/v1
+kind: HTTPProxy
+metadata:
+  name: sas-mcp-server
+  namespace: viya
+spec:
+  routes:
+    - conditions:
+        - prefix: /mcp
+      services:
+        - name: sas-mcp-server
+          port: 8134
+      pathRewritePolicy:
+        replacePrefix:
+          - replacement: /
+    - conditions:
+        - prefix: /.well-known/oauth-authorization-server/mcp
+      services:
+        - name: sas-mcp-server
+          port: 8134
+      pathRewritePolicy:
+        replacePrefix:
+          - replacement: /.well-known/oauth-authorization-server
+    - conditions:
+        - prefix: /.well-known/oauth-authorization-server
+      services:
+        - name: sas-mcp-server
+          port: 8134
+    - conditions:
+        - prefix: /.well-known/openid-configuration/mcp
+      services:
+        - name: sas-mcp-server
+          port: 8134
+      pathRewritePolicy:
+        replacePrefix:
+          - replacement: /.well-known/oauth-authorization-server
+    - conditions:
+        - prefix: /.well-known/openid-configuration
+      services:
+        - name: sas-mcp-server
+          port: 8134
+      pathRewritePolicy:
+        replacePrefix:
+          - replacement: /.well-known/oauth-authorization-server
+    - conditions:
+        - prefix: /.well-known/oauth-protected-resource/mcp
+      services:
+        - name: sas-mcp-server
+          port: 8134
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: sas-mcp-server
+  namespace: viya
+  labels:
+    app.kubernetes.io/name: sas-mcp-server
+spec:
+  replicas: 1
+  selector:
+    matchLabels:
+      app.kubernetes.io/name: sas-mcp-server
+  template:
+    metadata:
+      annotations:
+        sas-mcp-server/client-auth-fix: "token_endpoint_auth_method-none"
+      labels:
+        app: sas-mcp-server
+        app.kubernetes.io/name: sas-mcp-server
+    spec:
+      automountServiceAccountToken: false
+      volumes:
+      - name: tmp
+        emptyDir: {}
+      containers:
+      - name: sas-mcp-server
+        image: "{{MCP_IMAGE}}"
+        ports:
+        - name: http
+          containerPort: 8134
+          protocol: TCP
+        env:
+        - name: MCP_SIGNING_KEY
+          valueFrom:
+            secretKeyRef:
+              name: sas-mcp-server-signing
+              key: signing-key
+        - name: ALLOW_LOCAL_FILE_UPLOAD
+          value: "false"
+        - name: HOST_PORT
+          value: "8134"
+        - name: SAS_K8S_DEPLOYMENT_NAME
+          value: sas-mcp-server
+        - name: VIYA_ENDPOINT
+          value: https://{{VIYA_HOSTNAME}}
+        - name: CLIENT_ID
+          value: sas-mcp
+        - name: MCP_BASE_URL
+          value: https://{{VIYA_HOSTNAME}}/mcp
+        - name: FASTMCP_STREAMABLE_HTTP_PATH
+          value: "/"
+        resources:
+          limits:
+            cpu: 500m
+            memory: 500Mi
+          requests:
+            cpu: 50m
+            memory: 100Mi
+        volumeMounts:
+        - name: tmp
+          mountPath: /tmp
+        lifecycle:
+          preStop:
+            exec:
+              command:
+              - sh
+              - "-c"
+              - sleep 5
+        imagePullPolicy: IfNotPresent
+        securityContext:
+          allowPrivilegeEscalation: false
+          capabilities:
+            drop: ["ALL"]
+      securityContext:
+        seccompProfile:
+          type: RuntimeDefault
+      affinity:
+        nodeAffinity:
+          requiredDuringSchedulingIgnoredDuringExecution:
+            nodeSelectorTerms:
+            - matchExpressions:
+              - key: kubernetes.azure.com/mode
+                operator: NotIn
+                values:
+                - system
+        podAntiAffinity:
+          preferredDuringSchedulingIgnoredDuringExecution:
+          - weight: 100
+            podAffinityTerm:
+              labelSelector:
+                matchExpressions:
+                - key: app.kubernetes.io/name
+                  operator: In
+                  values:
+                  - sas-mcp-server
+              topologyKey: kubernetes.io/hostname
+      tolerations:
+      - key: workload.sas.com/class
+        operator: Equal
+        value: stateful
+        effect: NoSchedule
+      - key: workload.sas.com/class
+        operator: Equal
+        value: stateless
+        effect: NoSchedule
+      - key: workload.sas.com/class
+        operator: Equal
+        value: compute
+        effect: NoSchedule
