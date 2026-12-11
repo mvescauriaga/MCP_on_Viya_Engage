@@ -163,7 +163,7 @@ The last form overrides the two required `.env` values. `--check` and `--verify`
 
 The existing manifest's `/mcp` prefix rewrite, well-known routes, SASLogon callback `/mcp/auth/callback`, 8134 port, and one replica are retained. This is the Engage-specific topology from the supplied guide, not a generic replacement for the upstream Helm chart.
 
-## 4. Deployment architecture
+## Deployment architecture
 
 Reuses the existing Viya Engage hostname, SASLogon authentication and Contour ingress.
 
