@@ -1,0 +1,226 @@
+# SAS Viya Engage MCP — setup and acceptance runbook
+
+Revision: 11 December 2026 | Synchronized with `script.sh` and `deploykube.yaml`.
+
+This revision condenses the supplied original runbook into the one-command workflow.
+The original observations (ready pod, valid root proxy, discovery JSON and desktop
+client examples) are historical evidence only. This revised package has not been
+deployed to a live instance.
+
+## 1–3. Get repository, SSH, copy to jumphost
+
+Follow steps 1–3 of the [README quick start](README.md#quick-start-five-steps).
+Use your own GitHub URL once published. All local assets belong under one main
+Windows folder: `C:\Users\YOUR_USER\Viya_Engage`. Keep the downloaded archive,
+SSH private key and kubeconfig in that folder, and extract the repository to
+`C:\Users\YOUR_USER\Viya_Engage\MCP_on_Viya_Engage`. Never place credentials
+inside the repository or initialize Git in the parent folder.
+
+Local PowerShell (replace `YOUR_USER`, the sample filenames and `JUMPHOST_IP`):
+
+```powershell
+$localRoot = 'C:\Users\YOUR_USER\Viya_Engage'
+New-Item -ItemType Directory -Force -Path $localRoot | Out-Null
+Set-Location -LiteralPath $localRoot
+$key = Join-Path $localRoot 'viya-instance-Private Key.txt'
+$jump = 'jumpuser@JUMPHOST_IP'
+ssh -i "$key" $jump
+```
+
+After downloading/extracting the repository and obtaining the credentials, use a
+second local PowerShell terminal for the transfer:
+
+```powershell
+$localRoot = 'C:\Users\YOUR_USER\Viya_Engage'
+$key = Join-Path $localRoot 'viya-instance-Private Key.txt'
+$jump = 'jumpuser@JUMPHOST_IP'
+$repo = Join-Path $localRoot 'MCP_on_Viya_Engage'
+$kube = Join-Path $localRoot 'viya-instance-kubeConfig.txt'
+scp -i "$key" -r "$repo" "${jump}:/home/jumpuser/"
+scp -i "$key" "$kube" "${jump}:/home/jumpuser/viya-engage-kubeConfig.txt"
+```
+
+Follow the README path checks and inspect any existing remote destination first.
+Skip the kubeconfig transfer if it is already on the jumphost. Copy only the
+repository and the separate kubeconfig, never the whole parent folder or SSH
+private key. The Linux destination remains `/home/jumpuser/MCP_on_Viya_Engage`.
+Confirm the remote account, hostname and OS:
+
+```bash
+whoami
+hostname
+cat /etc/os-release
+uname -m
+cd /home/jumpuser/MCP_on_Viya_Engage
+ls -la
+```
+
+## 4–10. Configure and deploy
+
+Manual configuration on the jumphost:
+
+```bash
+cd /home/jumpuser/MCP_on_Viya_Engage
+chmod 600 /home/jumpuser/viya-engage-kubeConfig.txt
+cp -n .env.example .env
+chmod 600 .env
+nano .env
+```
+
+Set the exact **Linux** kubeconfig path (not a Windows path) and Viya HTTPS base URL. The script automatically
+installs missing prerequisites, validates versions, sets `KUBECONFIG`, checks cluster
+access and ingress hostname, renders and dry-runs the manifest, registers OAuth,
+creates the signing key, applies the workload and delegates the root HTTPProxy.
+
+```bash
+bash -n script.sh
+bash script.sh --check  # optional separate preflight
+bash script.sh          # deploy and verify
+```
+
+The one required deployment command is `bash script.sh`. No separate prerequisite
+scripts, `chmod 777`, VM reboot or manual secret/token copy are required.
+
+### Manual prerequisite inspection
+
+```bash
+kubectl version --client
+curl --version
+jq --version
+base64 --version
+openssl version
+command -v kubectl
+```
+
+Missing kubectl is installed into `/usr/local/bin` with official checksum
+verification (amd64 or arm64). Set `KUBECTL_VERSION` in `.env` to the appropriate
+release if you know the cluster version. Version skew must be within one minor.
+Existing incompatible kubectl is not overwritten automatically.
+
+### Manual Kubernetes inspection
+
+After successful deployment, reconnect or load the managed export:
+
+```bash
+source ~/.bashrc
+kubectl config current-context
+kubectl config get-contexts
+kubectl config view --minify -o jsonpath='{.clusters[0].cluster.server}'
+printf '\n'
+kubectl -n viya get pods
+```
+
+If `PERSIST_KUBECONFIG=false`, explicitly export your actual absolute path instead:
+
+```bash
+export KUBECONFIG=/home/jumpuser/viya-engage-kubeConfig.txt
+```
+
+A script cannot export variables into its parent shell. Avoid sudo for kubectl,
+and do not print the kubeconfig or use `kubectl config view --raw`.
+
+## 11–16. Verify workload, ingress, discovery and transport
+
+Automated:
+
+```bash
+bash script.sh --verify
+```
+
+Manual diagnostics:
+
+```bash
+kubectl -n viya rollout status deployment/sas-mcp-server --timeout=300s
+kubectl -n viya get pods -l app.kubernetes.io/name=sas-mcp-server
+kubectl -n viya wait --for=condition=Ready pod \
+  -l app.kubernetes.io/name=sas-mcp-server --timeout=300s
+kubectl -n viya get svc sas-mcp-server
+kubectl -n viya get endpointslices -l kubernetes.io/service-name=sas-mcp-server
+kubectl -n viya get httpproxy sas-httpproxy-root -o json | \
+  jq '{host:.spec.virtualhost.fqdn,mcpIncludes:[.spec.includes[]?|select(.name=="sas-mcp-server")],status:.status}'
+kubectl -n viya get httpproxy sas-mcp-server -o json | \
+  jq '{routes:.spec.routes,status:.status}'
+```
+
+Set the real hostname before running:
+
+```bash
+VIYA_HOSTNAME=viya-your-instance.engage.sas.com
+curl -fsS "https://${VIYA_HOSTNAME}/.well-known/openid-configuration/mcp" | jq .
+curl -fsS "https://${VIYA_HOSTNAME}/.well-known/oauth-authorization-server/mcp" | jq .
+curl -fsS "https://${VIYA_HOSTNAME}/.well-known/oauth-protected-resource/mcp" | jq .
+```
+
+If using a private trusted CA, supply `--cacert /path/to/ca.pem` to curl.
+Expected issuer is `https://VIYA_HOSTNAME/mcp`, with `/authorize`, `/token` and
+`/register` appended; public-client method `none` and PKCE `S256` are expected.
+The MCP transport URL is `https://VIYA_HOSTNAME/mcp`. The child proxy strips
+the `/mcp` prefix; the OAuth callback is `/mcp/auth/callback`.
+Do not infer full protocol success from discovery alone.
+
+When a rollout or proxy check fails:
+
+```bash
+kubectl -n viya logs -l app.kubernetes.io/name=sas-mcp-server \
+  --tail=100 --prefix=true
+kubectl -n viya describe pods -l app.kubernetes.io/name=sas-mcp-server
+```
+
+Redact logs before sharing; they can contain sensitive information.
+
+| Symptom | Action |
+| --- | --- |
+| `kubectl: command not found` | Install with `script.sh` or use `/usr/local/bin/kubectl`; check PATH. |
+| localhost:8080 refused | Export correct kubeconfig in parent shell; do not redeploy to fix it. |
+| Version skew | Install a compatible kubectl release; if not installed, set `KUBECTL_VERSION` and retry. |
+| TLS certificate error | Confirm hostname and trusted CA; do not send credentials with disabled TLS verification. |
+| HTTPProxy Invalid | Inspect child route and root delegation for collisions or wrong backend. |
+| 404 at `/sas-mcp/mcp` | Use `/mcp` for this topology and inspect the child proxy. |
+| 401/403 | Check auth/authorization; unauthenticated MCP access is not expected to succeed. |
+| 405/406 | Use a client that supports Streamable HTTP and correct protocol headers. |
+| 502/503 | Check pod rollout, Service port and ready endpoints. |
+| OAuth client conflict | Admin must inspect existing `sas-mcp` metadata; script will not delete it. |
+| Discovery metadata mismatch | Check image version, prefix rewrite and OAuth settings; do not mark deployment successful. |
+| `OAuth: command not found` | Copy commands, not output or shell prompts. |
+| `VIYA_HOSTNAME: No such file` | Use real values instead of literal angle-bracket placeholders. |
+
+## 17–21. Desktop connection and acceptance
+
+### ChatGPT desktop / Codex
+
+1. In the desktop build from the original guide, Settings > MCP Servers > Add > Add MCP Server.
+2. Select Streamable HTTPS; name `sas_viya_engage`; URL `https://viya-your-instance.engage.sas.com/mcp`.
+3. Leave bearer token env var and custom headers unset. Save.
+4. On local PowerShell, with Codex CLI installed and configured server name matching:
+
+   ```powershell
+   codex --version
+   codex mcp login sas_viya_engage
+   ```
+
+5. Complete browser login/consent, restart the desktop app, open Codex or another compatible mode. Availability depends on the build and account; confirm configuration sharing and mode support.
+
+### Claude Desktop
+
+1. Plugins > Add a custom connector.
+2. Provide the same HTTPS URL and name `SAS Viya Engage_MCP`.
+3. Use OAuth and automatic registration (DCR), if available. No manual bearer token or secret.
+4. Add, sign in via browser, grant consent and select the connector.
+
+### Acceptance
+
+- Prerequisite versions and matching kubeconfig/context verified.
+- MCP deployment ready; Service has ready endpoints.
+- Root and child HTTPProxy Valid; root delegates to child.
+- OAuth and resource discovery matches expected host and prefix with trusted TLS.
+- Complete OAuth browser flow in the intended desktop client; confirm correct user/environment.
+- Explicitly approve one low-impact tool call (such as listing accessible SASHELP tables).
+- Never approve unintended SAS code execution or tool calls. Reauthenticate if needed.
+
+Server-side deployment/discovery can be automated; browser sign-in, DCR and
+approved client tool execution must be performed separately. The installer never
+calls MCP methods, registers a desktop client, runs SAS code or creates the GitHub
+repository. Refer to the original supplied 11 December guide for historical
+desktop screenshot captions; the source Markdown did not contain embedded image files.
+
+See the [README](README.md) for configuration options, safety changes and references.
