@@ -6,6 +6,20 @@ This repository automates the server-side steps of the supplied [setup guide](Vi
 
 > **Engage demo/lab use.** Obtain authorization from the environment owner before deploying. The script creates or updates Kubernetes resources and registers an OAuth client. Review internal source redistribution rights before publishing this repository publicly.
 
+## Prerequisites — prepare SAS Viya Engage
+
+Before starting the five-step installation:
+
+1. Start your SAS Viya Engage server and wait until the environment is fully running and SAS Viya is accessible. The deployment script does not start the Engage environment.
+2. Create a main folder on your Windows computer: `C:\Users\YOUR_USER\Viya_Engage\` (replace `YOUR_USER` with your Windows account name).
+3. Download the environment-specific connection assets from your SAS Viya Engage reservation and save them in that main folder:
+   - **Jumphost server details** — IP address or hostname, SSH username (normally `jumpuser`) and connection instructions; save the downloaded details or a local copy.
+   - **SSH private key** — for example, `viya-instance-Private Key.txt`.
+   - **Kubeconfig file** — for example, `viya-instance-kubeConfig.txt`.
+4. Record the SAS Viya HTTPS base URL from the same Engage reservation for use in `.env`. Confirm that you have permission to administer the target Kubernetes cluster and register the SASLogon OAuth client.
+
+Keep all connection assets outside the Git repository subfolder. Never commit the jumphost details, private key, kubeconfig or actual `.env` file to GitHub. The filenames shown are examples; use the actual filenames downloaded for your environment.
+
 ## Quick start (five steps)
 
 ### 1. Download the GitHub repository
@@ -18,13 +32,14 @@ New-Item -ItemType Directory -Force -Path $localRoot | Out-Null
 Set-Location -LiteralPath $localRoot
 ```
 
-Download the repository ZIP from GitHub (**Code > Download ZIP**) directly into this folder (or move the downloaded archive here), then extract it into the same main folder. Rename the extracted repository folder to `MCP_on_Viya_Engage` if necessary. Ensure `script.sh` is directly inside that folder, not inside another nested repository folder. The GitHub URL will be supplied by the repository owner. Alternatively, clone the published repository into the same main folder using the destination name `MCP_on_Viya_Engage`.
+Download the repository ZIP from GitHub (**Code > Download ZIP**) directly into this folder (or move the downloaded archive here), then extract it into the same main folder. Rename the extracted repository folder to `MCP_on_Viya_Engage` if necessary. Ensure `script.sh` is directly inside that folder, not inside another nested repository folder. Repository: [MCP_on_Viya_Engage](https://github.com/mvescauriaga/MCP_on_Viya_Engage). Alternatively, clone the published repository into the same main folder using the destination name `MCP_on_Viya_Engage`.
 
 Expected local layout:
 
 ```text
 C:\Users\YOUR_USER\Viya_Engage\
 ├── MCP_on_Viya_Engage_GitHub.zip       # downloaded archive; actual name may differ
+├── viya-instance-jumphost-details.txt # connection details; example filename, local only
 ├── viya-instance-Private Key.txt      # environment-issued SSH key; local only
 ├── viya-instance-kubeConfig.txt       # environment-issued kubeconfig
 └── MCP_on_Viya_Engage\                # repository files only
@@ -197,7 +212,7 @@ See the [setup guide](Viya_Engage_MCP_Setup_Guide.md) for commands, expected out
 - [SAS Kubernetes deployment guidance](https://github.com/sassoftware/sas-mcp-server/tree/main/deploy)
 - [Install kubectl on Linux](https://kubernetes.io/docs/tasks/tools/install-kubectl-linux/)
 - [Contour request rewriting](https://projectcontour.io/docs/main/config/request-rewriting/)
-- Original Engage deployment reference (SAS internal access required): https://gitlab.sas.com/vapett/MCP_on_Viya_Engage
+- **Credit and acknowledgment:** Valentin Pettmann (`vapett`) — original SAS Viya Engage MCP deployment implementation and GitLab repository. This repository adapts the original implementation with automated prerequisites, deployment validation and an updated setup guide. [Original MCP_on_Viya_Engage repository](https://gitlab.sas.com/vapett/MCP_on_Viya_Engage) (SAS internal access required).
 
 ## Validation status
 
