@@ -163,6 +163,49 @@ The last form overrides the two required `.env` values. `--check` and `--verify`
 
 The existing manifest's `/mcp` prefix rewrite, well-known routes, SASLogon callback `/mcp/auth/callback`, 8134 port, and one replica are retained. This is the Engage-specific topology from the supplied guide, not a generic replacement for the upstream Helm chart.
 
+## 4. Deployment architecture
+
+Reuses the existing Viya Engage hostname, SASLogon authentication and Contour ingress.
+
+```mermaid
+flowchart TB
+    subgraph LOCAL["Local computer"]
+        CLIENT["MCP client<br/>ChatGPT / Codex / Claude"]
+        BROWSER["Browser<br/>SASLogon sign-in and consent"]
+    end
+
+    HOST["Existing Viya Engage HTTPS hostname<br/>viya-your-instance.engage.sas.com"]
+
+    subgraph CLUSTER["Existing SAS Viya Engage Kubernetes cluster"]
+        subgraph VIYA["Namespace: viya"]
+            ROOT["Existing Contour root HTTPProxy<br/>sas-httpproxy-root"]
+            CHILD["MCP child HTTPProxy<br/>sas-mcp-server"]
+            SVC["ClusterIP Service<br/>sas-mcp-server :8134"]
+            MCP["SAS MCP Server Deployment<br/>1 replica | Streamable HTTP /<br/>OAuth / DCR endpoints"]
+            SIGN["Kubernetes Secret<br/>sas-mcp-server-signing"]
+            LOGON["Existing SASLogon<br/>OAuth client: sas-mcp"]
+            APIS["Existing SAS Viya services and APIs"]
+        end
+    end
+
+    CLIENT -->|"HTTPS /mcp and discovery"| HOST
+    BROWSER -->|"HTTPS sign-in and callback"| HOST
+    HOST --> ROOT
+    ROOT -->|"/mcp and .well-known routes"| CHILD
+    CHILD -->|"/mcp prefix rewritten to /"| SVC
+    SVC -->|"TCP 8134"| MCP
+    SIGN -.->|"Signing key"| MCP
+    ROOT -->|"Existing /SASLogon routes"| LOGON
+    ROOT -->|"Existing Viya API routes"| APIS
+    MCP -.->|"OAuth and Viya API requests via existing HTTPS endpoint"| HOST
+```
+
+**Deployment and routing:** `script.sh` runs on the Engage jumphost using the environment-issued kubeconfig. It registers or validates the `sas-mcp` OAuth client, provisions the signing Secret, applies the MCP Deployment, ClusterIP Service and child HTTPProxy, and adds the child proxy include to the existing root HTTPProxy if absent.
+
+The public MCP endpoint is `https://viya-your-instance.engage.sas.com/mcp`. Contour rewrites the `/mcp` prefix to `/` and forwards requests to the MCP Service on port `8134`. The child HTTPProxy also exposes the OAuth/OIDC discovery and protected-resource metadata routes. SASLogon handles Viya user authentication; the configured SASLogon redirect URI is `https://viya-your-instance.engage.sas.com/mcp/auth/callback`.
+
+The diagram shows logical request paths, not a detailed OAuth message sequence. No separate hostname, ingress controller or external load balancer is provisioned by this installer.
+
 ## Connect your AI client (manual, on local computer)
 
 Use `https://viya-your-instance.engage.sas.com/mcp` with **Streamable HTTP over HTTPS**, OAuth 2.0 and automatic client registration (DCR) where the client supports it.
