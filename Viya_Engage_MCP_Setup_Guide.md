@@ -10,10 +10,10 @@ deployed to a live instance.
 ## 1–3. Get repository, SSH, copy to jumphost
 
 Follow steps 1–3 of the [README quick start](README.md#quick-start-five-steps).
-Use your own GitHub URL once published. All local assets belong under one main
+Download [MCP_on_Viya_Engage-main.zip](https://github.com/mvescauriaga/MCP_on_Viya_Engage/archive/refs/heads/main.zip) from GitHub and extract it without renaming the `MCP_on_Viya_Engage-main` folder. All local assets belong under one main
 Windows folder: `C:\Users\YOUR_USER\Viya_Engage`. Keep the downloaded archive,
 SSH private key and kubeconfig in that folder, and extract the repository to
-`C:\Users\YOUR_USER\Viya_Engage\MCP_on_Viya_Engage`. Never place credentials
+`C:\Users\YOUR_USER\Viya_Engage\MCP_on_Viya_Engage-main`. Never place credentials
 inside the repository or initialize Git in the parent folder.
 
 Local PowerShell (replace `YOUR_USER`, the sample filenames and `JUMPHOST_IP`):
@@ -34,7 +34,7 @@ second local PowerShell terminal for the transfer:
 $localRoot = 'C:\Users\YOUR_USER\Viya_Engage'
 $key = Join-Path $localRoot 'viya-instance-Private Key.txt'
 $jump = 'jumpuser@JUMPHOST_IP'
-$repo = Join-Path $localRoot 'MCP_on_Viya_Engage'
+$repo = Join-Path $localRoot 'MCP_on_Viya_Engage-main'
 $kube = Join-Path $localRoot 'viya-instance-kubeConfig.txt'
 scp -i "$key" -r "$repo" "${jump}:/home/jumpuser/"
 scp -i "$key" "$kube" "${jump}:/home/jumpuser/viya-engage-kubeConfig.txt"
@@ -43,7 +43,7 @@ scp -i "$key" "$kube" "${jump}:/home/jumpuser/viya-engage-kubeConfig.txt"
 Follow the README path checks and inspect any existing remote destination first.
 Skip the kubeconfig transfer if it is already on the jumphost. Copy only the
 repository and the separate kubeconfig, never the whole parent folder or SSH
-private key. The Linux destination remains `/home/jumpuser/MCP_on_Viya_Engage`.
+private key. The Linux destination is `/home/jumpuser/MCP_on_Viya_Engage-main`.
 Confirm the remote account, hostname and OS:
 
 ```bash
@@ -51,7 +51,7 @@ whoami
 hostname
 cat /etc/os-release
 uname -m
-cd /home/jumpuser/MCP_on_Viya_Engage
+cd /home/jumpuser/MCP_on_Viya_Engage-main
 ls -la
 ```
 
@@ -60,7 +60,7 @@ ls -la
 Manual configuration on the jumphost:
 
 ```bash
-cd /home/jumpuser/MCP_on_Viya_Engage
+cd /home/jumpuser/MCP_on_Viya_Engage-main
 chmod 600 /home/jumpuser/viya-engage-kubeConfig.txt
 cp -n .env.example .env
 chmod 600 .env
