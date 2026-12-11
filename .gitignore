@@ -1,0 +1,19 @@
+# Local environment configuration and credentials
+.env
+.env.*
+!.env.example
+*kubeconfig*
+*kubeConfig*
+*KubeConfig*
+*KUBECONFIG*
+*Private*Key*
+*.pem
+*.key
+*.pfx
+*.p12
+id_rsa*
+id_ed25519*
+*.log
+*.bak
+*.backup*
+rendered*.yaml
