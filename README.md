@@ -32,17 +32,17 @@ New-Item -ItemType Directory -Force -Path $localRoot | Out-Null
 Set-Location -LiteralPath $localRoot
 ```
 
-Download the repository ZIP from GitHub (**Code > Download ZIP**) directly into this folder (or move the downloaded archive here), then extract it into the same main folder. Rename the extracted repository folder to `MCP_on_Viya_Engage` if necessary. Ensure `script.sh` is directly inside that folder, not inside another nested repository folder. Repository: [MCP_on_Viya_Engage](https://github.com/mvescauriaga/MCP_on_Viya_Engage). Alternatively, clone the published repository into the same main folder using the destination name `MCP_on_Viya_Engage`.
+Download the [main branch ZIP](https://github.com/mvescauriaga/MCP_on_Viya_Engage/archive/refs/heads/main.zip) from GitHub (**Code > Download ZIP**) into this folder (or move the downloaded archive here). Extract `MCP_on_Viya_Engage-main.zip` into the same main folder. GitHub's ZIP extracts to `MCP_on_Viya_Engage-main`; keep this folder name without renaming it. Ensure `script.sh` is directly inside that folder, not inside another nested repository folder. Repository: [MCP_on_Viya_Engage](https://github.com/mvescauriaga/MCP_on_Viya_Engage). Alternatively, clone the repository into the same main folder with `git clone https://github.com/mvescauriaga/MCP_on_Viya_Engage.git MCP_on_Viya_Engage-main` to use the same destination name.
 
 Expected local layout:
 
 ```text
 C:\Users\YOUR_USER\Viya_Engage\
-├── MCP_on_Viya_Engage_GitHub.zip       # downloaded archive; actual name may differ
+├── MCP_on_Viya_Engage-main.zip         # downloaded main branch archive
 ├── viya-instance-jumphost-details.txt # connection details; example filename, local only
 ├── viya-instance-Private Key.txt      # environment-issued SSH key; local only
 ├── viya-instance-kubeConfig.txt       # environment-issued kubeconfig
-└── MCP_on_Viya_Engage\                # repository files only
+└── MCP_on_Viya_Engage-main\                # repository files only
     ├── .env.example
     ├── .gitattributes
     ├── .gitignore
@@ -53,7 +53,7 @@ C:\Users\YOUR_USER\Viya_Engage\
     └── Viya_Engage_MCP_Setup_Guide.md
 ```
 
-The repository path is `C:\Users\YOUR_USER\Viya_Engage\MCP_on_Viya_Engage`. Do not initialize Git in the parent `Viya_Engage` folder or upload that entire folder to GitHub.
+The repository path is `C:\Users\YOUR_USER\Viya_Engage\MCP_on_Viya_Engage-main`. Do not initialize Git in the parent `Viya_Engage` folder or upload that entire folder to GitHub.
 
 ### 2. SSH to the Engage jumphost
 
@@ -77,7 +77,7 @@ In a **second local PowerShell terminal**, set the variables again and copy the 
 $localRoot = 'C:\Users\YOUR_USER\Viya_Engage'
 $key = Join-Path $localRoot 'viya-instance-Private Key.txt'
 $jump = 'jumpuser@JUMPHOST_IP'
-$repo = Join-Path $localRoot 'MCP_on_Viya_Engage'
+$repo = Join-Path $localRoot 'MCP_on_Viya_Engage-main'
 $kube = Join-Path $localRoot 'viya-instance-kubeConfig.txt'
 # Check all paths before transferring.
 if (-not (Test-Path -LiteralPath $key -PathType Leaf)) { throw 'SSH key not found' }
@@ -94,7 +94,7 @@ Obtain the environment-issued kubeconfig separately from the Engage owner. If al
 In the **remote Linux SSH session**:
 
 ```bash
-cd /home/jumpuser/MCP_on_Viya_Engage
+cd /home/jumpuser/MCP_on_Viya_Engage-main
 chmod 600 /home/jumpuser/viya-engage-kubeConfig.txt
 cp -n .env.example .env
 chmod 600 .env
