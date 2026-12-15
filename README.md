@@ -27,7 +27,7 @@ Keep all connection assets outside the Git repository subfolder. Never commit th
 Create one main folder on your Windows computer: `C:\Users\YOUR_USER\Viya_Engage`. Replace `YOUR_USER` with your Windows account name in all examples. Keep the repository, downloaded ZIP and environment-issued credentials under this main folder, with credentials **outside** the repository.
 
 ```powershell
-$localRoot = 'C:\Users\YOUR_USER\Viya_Engage'
+$localRoot = "C:\Users\YOUR_USER\Viya_Engage"
 New-Item -ItemType Directory -Force -Path $localRoot | Out-Null
 Set-Location -LiteralPath $localRoot
 ```
@@ -60,7 +60,7 @@ The repository path is `C:\Users\YOUR_USER\Viya_Engage\MCP_on_Viya_Engage-main`.
 In a local Windows PowerShell terminal (replace the sample paths and IP address):
 
 ```powershell
-$localRoot = 'C:\Users\YOUR_USER\Viya_Engage'
+$localRoot = "C:\Users\YOUR_USER\Viya_Engage"
 $key = Join-Path $localRoot 'viya-instance-Private Key.txt'
 $jump = 'jumpuser@JUMPHOST_IP'
 if (-not (Test-Path -LiteralPath $key -PathType Leaf)) { throw 'SSH key not found' }
@@ -74,7 +74,7 @@ Verify the server fingerprint with the environment owner before accepting it. On
 In a **second local PowerShell terminal**, set the variables again and copy the extracted repository. Do not include any credentials in that folder.
 
 ```powershell
-$localRoot = 'C:\Users\YOUR_USER\Viya_Engage'
+$localRoot = "C:\Users\YOUR_USER\Viya_Engage"
 $key = Join-Path $localRoot 'viya-instance-Private Key.txt'
 $jump = 'jumpuser@JUMPHOST_IP'
 $repo = Join-Path $localRoot 'MCP_on_Viya_Engage-main'
