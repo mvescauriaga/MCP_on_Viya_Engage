@@ -251,11 +251,13 @@ See the [setup guide](Viya_Engage_MCP_Setup_Guide.md) for commands, expected out
 
 ## References
 
+- Asset built with GenAI
 - [SAS MCP server upstream](https://github.com/sassoftware/sas-mcp-server)
 - [SAS Kubernetes deployment guidance](https://github.com/sassoftware/sas-mcp-server/tree/main/deploy)
 - [Install kubectl on Linux](https://kubernetes.io/docs/tasks/tools/install-kubectl-linux/)
 - [Contour request rewriting](https://projectcontour.io/docs/main/config/request-rewriting/)
 - **Credit and acknowledgment:** Valentin Pettmann (`vapett`) — original SAS Viya Engage MCP deployment implementation and GitLab repository. This repository adapts the original implementation with automated prerequisites, deployment validation and an updated setup guide. [Original MCP_on_Viya_Engage repository](https://gitlab.sas.com/vapett/MCP_on_Viya_Engage) (SAS internal access required).
+
 
 ## Validation status
 
