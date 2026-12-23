@@ -11,11 +11,11 @@ This repository automates the server-side steps of the supplied [setup guide](Vi
 Before starting the five-step installation:
 
 1. Start your SAS Viya Engage server and wait until the environment is fully running and SAS Viya is accessible. The deployment script does not start the Engage environment.
-2. Create a main folder on your Windows computer: `C:\Users\YOUR_USER\Viya_Engage\` (replace `YOUR_USER` with your Windows account name).
+2. Create a main folder on your Windows computer: `C:\Users\YOUR_USER\viya-engag\` (replace `YOUR_USER` with your Windows account name).
 3. Download the environment-specific connection assets from your SAS Viya Engage reservation and save them in that main folder:
    - **Jumphost server details** — IP address or hostname, SSH username (normally `jumpuser`) and connection instructions; save the downloaded details or a local copy.
-   - **SSH private key** — for example, `viya-instance-Private Key.txt`.
-   - **Kubeconfig file** — for example, `viya-instance-kubeConfig.txt`.
+   - **SSH private key** — for example, `viya-engage-Private Key.txt`.
+   - **Kubeconfig file** — for example, `viya-engage-kubeConfig.txt`.
 4. Record the SAS Viya HTTPS base URL from the same Engage reservation for use in `.env`. Confirm that you have permission to administer the target Kubernetes cluster and register the SASLogon OAuth client.
 
 Keep all connection assets outside the Git repository subfolder. Never commit the jumphost details, private key, kubeconfig or actual `.env` file to GitHub. The filenames shown are examples; use the actual filenames downloaded for your environment.
@@ -24,10 +24,10 @@ Keep all connection assets outside the Git repository subfolder. Never commit th
 
 ### 1. Download the GitHub repository
 
-Create one main folder on your Windows computer: `C:\Users\YOUR_USER\Viya_Engage`. Replace `YOUR_USER` with your Windows account name in all examples. Keep the repository, downloaded ZIP and environment-issued credentials under this main folder, with credentials **outside** the repository.
+Create one main folder on your Windows computer: `C:\Users\YOUR_USER\viya-engage`. Replace `YOUR_USER` with your Windows account name in all examples. Keep the repository, downloaded ZIP and environment-issued credentials under this main folder, with credentials **outside** the repository.
 
 ```powershell
-$localRoot = "C:\Users\YOUR_USER\Viya_Engage"
+$localRoot = "C:\Users\YOUR_USER\viya-engage"
 New-Item -ItemType Directory -Force -Path $localRoot | Out-Null
 Set-Location -LiteralPath $localRoot
 ```
@@ -37,11 +37,11 @@ Download the [main branch ZIP](https://github.com/mvescauriaga/MCP_on_Viya_Engag
 Expected local layout:
 
 ```text
-C:\Users\YOUR_USER\Viya_Engage\
+C:\Users\YOUR_USER\viya-engage\
 ├── MCP_on_Viya_Engage-main.zip         # downloaded main branch archive
-├── viya-instance-jumphost-details.txt # connection details; example filename, local only
-├── viya-instance-Private Key.txt      # environment-issued SSH key; local only
-├── viya-instance-kubeConfig.txt       # environment-issued kubeconfig
+├── viya-engage-jumphost-details.txt # connection details; example filename, local only
+├── viya-engage-Private Key.txt      # environment-issued SSH key; local only
+├── viya-engage-kubeConfig.txt       # environment-issued kubeconfig
 └── MCP_on_Viya_Engage-main\                # repository files only
     ├── .env.example
     ├── .gitattributes
@@ -53,15 +53,15 @@ C:\Users\YOUR_USER\Viya_Engage\
     └── Viya_Engage_MCP_Setup_Guide.md
 ```
 
-The repository path is `C:\Users\YOUR_USER\Viya_Engage\MCP_on_Viya_Engage-main`. Do not initialize Git in the parent `Viya_Engage` folder or upload that entire folder to GitHub.
+The repository path is `C:\Users\YOUR_USER\viya-engage\MCP_on_Viya_Engage-main`. Do not initialize Git in the parent `viya-engage` folder or upload that entire folder to GitHub.
 
 ### 2. SSH to the Engage jumphost
 
 In a local Windows PowerShell terminal (replace the sample paths and IP address):
 
 ```powershell
-$localRoot = "C:\Users\YOUR_USER\Viya_Engage"
-$key = Join-Path $localRoot 'viya-instance-Private Key.txt'
+$localRoot = "C:\Users\YOUR_USER\viya-engage"
+$key = Join-Path $localRoot 'viya-engage-Private Key.txt'
 $jump = 'jumpuser@JUMPHOST_IP'
 if (-not (Test-Path -LiteralPath $key -PathType Leaf)) { throw 'SSH key not found' }
 ssh -i "$key" $jump
@@ -74,11 +74,11 @@ Verify the server fingerprint with the environment owner before accepting it. On
 In a **second local PowerShell terminal**, set the variables again and copy the extracted repository. Do not include any credentials in that folder.
 
 ```powershell
-$localRoot = "C:\Users\YOUR_USER\Viya_Engage"
-$key = Join-Path $localRoot 'viya-instance-Private Key.txt'
+$localRoot = "C:\Users\YOUR_USER\viya-engage"
+$key = Join-Path $localRoot 'viya-engage-Private Key.txt'
 $jump = 'jumpuser@JUMPHOST_IP'
 $repo = Join-Path $localRoot 'MCP_on_Viya_Engage-main'
-$kube = Join-Path $localRoot 'viya-instance-kubeConfig.txt'
+$kube = Join-Path $localRoot 'viya-engage-kubeConfig.txt'
 # Check all paths before transferring.
 if (-not (Test-Path -LiteralPath $key -PathType Leaf)) { throw 'SSH key not found' }
 if (-not (Test-Path -LiteralPath (Join-Path $repo 'script.sh') -PathType Leaf)) { throw 'Repository or script.sh not found' }
