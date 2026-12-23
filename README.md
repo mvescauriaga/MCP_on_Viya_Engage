@@ -60,10 +60,40 @@ The repository path is `C:\Users\YOUR_USER\viya-engage\MCP_on_Viya_Engage-main`.
 In a local Windows PowerShell terminal (replace the sample paths and IP address):
 
 ```powershell
-$localRoot = "C:\Users\YOUR_USER\viya-engage"
-$key = Join-Path $localRoot 'viya-engage-Private Key.txt'
-$jump = 'jumpuser@JUMPHOST_IP'
+$localRoot = "C:\Users\sphmre\OneDrive - SAS\0_VM\Projects\Viya_Engage\viya-a81mg9m1rh"
+$key = Join-Path $localRoot 'viya-a81mg9m1rh-Private Key.txt'
+$jump = 'jumpuser@128.203.192.106'
 if (-not (Test-Path -LiteralPath $key -PathType Leaf)) { throw 'SSH key not found' }
+```
+
+#### Fix SSH private key permissions on Windows
+
+If SSH or SCP reports `Permissions ... are too open` or `Load key ... bad permissions`, run this once in local PowerShell after setting `$key` above:
+
+```powershell
+$identity = [System.Security.Principal.WindowsIdentity]::GetCurrent().Name
+$acl = Get-Acl -LiteralPath $key
+$acl.SetAccessRuleProtection($true, $false)
+
+foreach ($entry in @($acl.Access)) {
+    [void]$acl.RemoveAccessRuleSpecific($entry)
+}
+
+$rule = [System.Security.AccessControl.FileSystemAccessRule]::new(
+    $identity, 'FullControl', 'Allow'
+)
+$acl.AddAccessRule($rule)
+Set-Acl -LiteralPath $key -AclObject $acl
+
+# Verify that only your Windows account has access.
+Get-Acl -LiteralPath $key | Format-List Owner, AccessToString
+```
+
+This disables inherited permissions and grants access only to your current Windows account. The private key contents remain unchanged. Run this as the Windows account that will use SSH and SCP.
+
+Connect to the jumphost (or retry the failed SSH or SCP command):
+
+```powershell
 ssh -i "$key" $jump
 ```
 
