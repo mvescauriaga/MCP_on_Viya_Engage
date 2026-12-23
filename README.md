@@ -137,7 +137,7 @@ Set only the two required values (replace the hostname and path with your actual
 
 ```ini
 KUBECONFIG_FILE=/home/jumpuser/viya-engage-kubeConfig.txt
-VIYA_HOSTNAME=https://viya-your-instance.engage.sas.com
+VIYA_HOSTNAME=https://viya-engage.engage.sas.com
 ```
 
 `VIYA_HOSTNAME` accepts an HTTPS base URL or hostname, not a path such as `/mcp`. The script reads `.env` as data, not executable Bash. Use `KEY=value` without spaces around `=`; quotes around a value are optional, and comments must occupy their own lines.
@@ -154,7 +154,7 @@ After a successful run, the output prints:
 
 ```text
 SUCCESS: SAS Viya Engage MCP deployment and discovery checks passed.
-https://viya-your-instance.engage.sas.com/mcp
+https://viya-engage.engage.sas.com/mcp
 ```
 
 Open a new SSH session or run `source ~/.bashrc` for subsequent interactive kubectl commands (if persistence is enabled).
@@ -178,7 +178,7 @@ Optional modes:
 ```bash
 bash script.sh --check    # prerequisite installation + preflight; no cluster resource changes
 bash script.sh --verify   # verify an existing deployment; no cluster resource changes
-bash script.sh /home/jumpuser/viya-engage-kubeConfig.txt https://viya-your-instance.engage.sas.com
+bash script.sh /home/jumpuser/viya-engage-kubeConfig.txt https://viya-engage.engage.sas.com
 ```
 
 The last form overrides the two required `.env` values. `--check` and `--verify` can install missing local prerequisites. All modes validate kubeconfig and restrict access to Engage hostnames.
@@ -209,7 +209,7 @@ flowchart TB
         BROWSER["Browser<br/>SASLogon sign-in and consent"]
     end
 
-    HOST["Existing Viya Engage HTTPS hostname<br/>viya-your-instance.engage.sas.com"]
+    HOST["Existing Viya Engage HTTPS hostname<br/>viya-engage.engage.sas.com"]
 
     subgraph CLUSTER["Existing SAS Viya Engage Kubernetes cluster"]
         subgraph VIYA["Namespace: viya"]
@@ -237,15 +237,17 @@ flowchart TB
 
 **Deployment and routing:** `script.sh` runs on the Engage jumphost using the environment-issued kubeconfig. It registers or validates the `sas-mcp` OAuth client, provisions the signing Secret, applies the MCP Deployment, ClusterIP Service and child HTTPProxy, and adds the child proxy include to the existing root HTTPProxy if absent.
 
-The public MCP endpoint is `https://viya-your-instance.engage.sas.com/mcp`. Contour rewrites the `/mcp` prefix to `/` and forwards requests to the MCP Service on port `8134`. The child HTTPProxy also exposes the OAuth/OIDC discovery and protected-resource metadata routes. SASLogon handles Viya user authentication; the configured SASLogon redirect URI is `https://viya-your-instance.engage.sas.com/mcp/auth/callback`.
+The public MCP endpoint is `https://viya-engage.engage.sas.com/mcp`. Contour rewrites the `/mcp` prefix to `/` and forwards requests to the MCP Service on port `8134`. The child HTTPProxy also exposes the OAuth/OIDC discovery and protected-resource metadata routes. SASLogon handles Viya user authentication; the configured SASLogon redirect URI is `https://viya-engage.engage.sas.com/mcp/auth/callback`.
 
 The diagram shows logical request paths, not a detailed OAuth message sequence. No separate hostname, ingress controller or external load balancer is provisioned by this installer.
 
 ## Connect your AI client (manual, on local computer)
 
-Use `https://viya-your-instance.engage.sas.com/mcp` with **Streamable HTTP over HTTPS**, OAuth 2.0 and automatic client registration (DCR) where the client supports it.
+Use `https://viya-engage.engage.sas.com/mcp` as the example endpoint for **Streamable HTTP over HTTPS**, OAuth 2.0 and automatic client registration (DCR) where the client supports it. Replace the example hostname with the actual hostname of your running SAS Viya Engage reservation (the same hostname used in `.env`).
 
-**ChatGPT desktop / Codex:** in the desktop build described in the supplied guide, open Settings > MCP Servers > Add > Add MCP Server; name it `sas_viya_engage`, choose Streamable HTTPS, enter the URL and leave bearer-token/custom-header fields unset. On local PowerShell (not on the jumphost), use the installed Codex CLI:
+### ChatGPT desktop / Codex (graphical configuration)
+
+In the desktop build described in the supplied guide, open Settings > MCP Servers > Add > Add MCP Server; name it `sas_viya_engage`, choose Streamable HTTPS, enter the URL and leave bearer-token/custom-header fields unset. On local PowerShell (not on the jumphost), use the installed Codex CLI:
 
 ```powershell
 codex --version
@@ -254,7 +256,48 @@ codex mcp login sas_viya_engage
 
 Complete browser sign-in and consent, restart the desktop application, then select Codex or the supported ChatGPT mode. The CLI server name must match its configuration. UI labels, configuration sharing and Chat/Work support depend on client version, account and organizational settings; the server installation does not enable those modes.
 
-**Claude Desktop:** Plugins > Add a custom connector; give it a name, enter the same URL, select OAuth and automatic registration (DCR) if available, then complete browser sign-in and consent.
+### Codex — configure or update config.toml directly
+
+On your **local Windows computer**, the default user-level Codex configuration file is:
+
+```text
+C:\Users\YOUR_USER\.codex\config.toml
+```
+
+If you have customized `CODEX_HOME`, use the `config.toml` in that directory instead. For the default location, open the file from PowerShell:
+
+```powershell
+notepad "$env:USERPROFILE\.codex\config.toml"
+```
+
+Add the following block, or update the existing `[mcp_servers.sas_viya_engage]` section (do not create a duplicate). Preserve other server entries and settings.
+
+```toml
+[mcp_servers.sas_viya_engage]
+url = "https://viya-engage.engage.sas.com/mcp"
+enabled = true
+default_tools_approval_mode = "prompt"
+```
+
+Replace the example URL with the actual MCP endpoint printed by `script.sh`. Use the same server name, `sas_viya_engage`, throughout. No manually supplied bearer token, custom authorization header or OAuth client secret is needed for this OAuth/DCR connection. Keep the config file private; do not copy it into the repository. The approval setting requests prompts for MCP tool calls in supported Codex versions; upgrade the client if the setting is unsupported.
+
+Save the file. From local PowerShell, check the configuration and sign in:
+
+```powershell
+codex --version
+codex mcp list
+codex mcp login sas_viya_engage
+```
+
+Complete SASLogon authentication and consent in the browser, then restart the Codex session. Confirm that the intended reservation and user are selected before approving any tool call.
+
+**When switching to a new Viya Engage reservation:** edit the existing `url` field to the new endpoint, save, repeat the OAuth login and restart Codex. Do not reuse a token from another reservation. This changes only the local Codex client configuration; the new server must already be deployed and verified.
+
+See the [official Codex MCP configuration documentation](https://developers.openai.com/codex/mcp).
+
+### Claude Desktop
+
+Plugins > Add a custom connector; give it a name, enter the same URL, select OAuth and automatic registration (DCR) if available, then complete browser sign-in and consent.
 
 Only approve an intended low-impact test (e.g. list accessible SASHELP table names) after checking the target environment and user. The assistant must not invoke tools or run SAS code without explicit approval. Client approval controls and SAS authorization must be configured independently; the script cannot enforce client approval behavior.
 
@@ -296,6 +339,7 @@ See the [setup guide](Viya_Engage_MCP_Setup_Guide.md) for commands, expected out
 - [SAS Kubernetes deployment guidance](https://github.com/sassoftware/sas-mcp-server/tree/main/deploy)
 - [Install kubectl on Linux](https://kubernetes.io/docs/tasks/tools/install-kubectl-linux/)
 - [Contour request rewriting](https://projectcontour.io/docs/main/config/request-rewriting/)
+- [Codex MCP configuration](https://developers.openai.com/codex/mcp)
 - **Credit and acknowledgment:** Valentin Pettmann (`vapett`) — original SAS Viya Engage MCP deployment implementation and GitLab repository. This repository adapts the original implementation with automated prerequisites, deployment validation and an updated setup guide. [Original MCP_on_Viya_Engage repository](https://gitlab.sas.com/vapett/MCP_on_Viya_Engage) (SAS internal access required).
 
 

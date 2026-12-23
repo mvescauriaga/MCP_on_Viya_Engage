@@ -22,7 +22,7 @@ Local PowerShell (replace `YOUR_USER`, the sample filenames and `JUMPHOST_IP`):
 $localRoot = 'C:\Users\YOUR_USER\Viya_Engage'
 New-Item -ItemType Directory -Force -Path $localRoot | Out-Null
 Set-Location -LiteralPath $localRoot
-$key = Join-Path $localRoot 'viya-instance-Private Key.txt'
+$key = Join-Path $localRoot 'viya-engage-Private Key.txt'
 $jump = 'jumpuser@JUMPHOST_IP'
 ssh -i "$key" $jump
 ```
@@ -32,10 +32,10 @@ second local PowerShell terminal for the transfer:
 
 ```powershell
 $localRoot = 'C:\Users\YOUR_USER\Viya_Engage'
-$key = Join-Path $localRoot 'viya-instance-Private Key.txt'
+$key = Join-Path $localRoot 'viya-engage-Private Key.txt'
 $jump = 'jumpuser@JUMPHOST_IP'
 $repo = Join-Path $localRoot 'MCP_on_Viya_Engage-main'
-$kube = Join-Path $localRoot 'viya-instance-kubeConfig.txt'
+$kube = Join-Path $localRoot 'viya-engage-kubeConfig.txt'
 scp -i "$key" -r "$repo" "${jump}:/home/jumpuser/"
 scp -i "$key" "$kube" "${jump}:/home/jumpuser/viya-engage-kubeConfig.txt"
 ```
@@ -155,7 +155,7 @@ kubectl -n viya get httpproxy sas-mcp-server -o json | \
 Set the real hostname before running:
 
 ```bash
-VIYA_HOSTNAME=viya-your-instance.engage.sas.com
+VIYA_HOSTNAME=viya-engage.engage.sas.com
 curl -fsS "https://${VIYA_HOSTNAME}/.well-known/openid-configuration/mcp" | jq .
 curl -fsS "https://${VIYA_HOSTNAME}/.well-known/oauth-authorization-server/mcp" | jq .
 curl -fsS "https://${VIYA_HOSTNAME}/.well-known/oauth-protected-resource/mcp" | jq .
@@ -230,7 +230,7 @@ MCP pod restart; review the partial installation before running `bash script.sh`
 ### ChatGPT desktop / Codex
 
 1. In the desktop build from the original guide, Settings > MCP Servers > Add > Add MCP Server.
-2. Select Streamable HTTPS; name `sas_viya_engage`; URL `https://viya-your-instance.engage.sas.com/mcp`.
+2. Select Streamable HTTPS; name `sas_viya_engage`; URL `https://viya-engage.engage.sas.com/mcp` (replace the example hostname with your actual Engage hostname).
 3. Leave bearer token env var and custom headers unset. Save.
 4. On local PowerShell, with Codex CLI installed and configured server name matching:
 
@@ -240,6 +240,45 @@ MCP pod restart; review the partial installation before running `bash script.sh`
    ```
 
 5. Complete browser login/consent, restart the desktop app, open Codex or another compatible mode. Availability depends on the build and account; confirm configuration sharing and mode support.
+
+### Codex — configure or update config.toml directly
+
+This is an alternative to the graphical configuration above. On your local
+Windows computer, open the default Codex user configuration:
+
+```powershell
+notepad "$env:USERPROFILE\.codex\config.toml"
+```
+
+The default file is `C:\Users\YOUR_USER\.codex\config.toml`; if
+`CODEX_HOME` is customized, open the file under that directory instead. Add or
+edit this single server block while preserving other settings:
+
+```toml
+[mcp_servers.sas_viya_engage]
+url = "https://viya-engage.engage.sas.com/mcp"
+enabled = true
+default_tools_approval_mode = "prompt"
+```
+
+Use the actual endpoint of your Engage reservation, as printed by the installer;
+`viya-engage.engage.sas.com` is an example only. Do not add duplicate server
+sections or include credentials in this file for this OAuth/DCR connection.
+Client approval options depend on the Codex version; use a supported version.
+
+Save, verify the named entry, and authenticate from local PowerShell:
+
+```powershell
+codex --version
+codex mcp list
+codex mcp login sas_viya_engage
+```
+
+Complete SASLogon authentication and consent in the browser and restart Codex.
+When connecting to a new reservation, modify the existing URL, perform OAuth
+login again and restart the session; confirm the selected user and host before
+approving a tool call. Refer to the [README](README.md#codex--configure-or-update-configtoml-directly)
+and [Codex MCP documentation](https://developers.openai.com/codex/mcp).
 
 ### Claude Desktop
 
