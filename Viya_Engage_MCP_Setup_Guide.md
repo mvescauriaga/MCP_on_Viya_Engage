@@ -1,6 +1,6 @@
 # SAS Viya Engage MCP — setup and acceptance runbook
 
-Revision: 11 December 2026 | Synchronized with `script.sh` and `deploykube.yaml`.
+Revision: 23 December 2026 | Synchronized with `script.sh` and `deploykube.yaml`.
 
 This revision condenses the supplied original runbook into the one-command workflow.
 The original observations (ready pod, valid root proxy, discovery JSON and desktop
@@ -92,10 +92,20 @@ openssl version
 command -v kubectl
 ```
 
-Missing kubectl is installed into `/usr/local/bin` with official checksum
-verification (amd64 or arm64). Set `KUBECTL_VERSION` in `.env` to the appropriate
-release if you know the cluster version. Version skew must be within one minor.
-Existing incompatible kubectl is not overwritten automatically.
+The installer reuses a client within one minor version of the server. If it is
+missing, it bootstraps with the official stable client; if incompatible, it
+downloads the latest stable patch for the server minor (e.g. v1.36.x for
+server v1.36.6). Downloads (amd64/arm64) are SHA-256 verified and used from
+a private temporary directory only for that invocation—no sudo or replacement
+of system kubectl. `KUBECTL_VERSION=vX.Y.Z` optionally pins a compatible official
+release; unset an incompatible pin to restore automatic selection. The installer
+checks compatibility again after selection.
+
+For interactive diagnostics, install a compatible system/user client separately;
+the script's temporary binary and kubeconfig export do not change your parent
+shell. If temporary storage cannot execute binaries or the Kubernetes download
+site is blocked, install a compatible client manually using the official
+[Linux instructions](https://kubernetes.io/docs/tasks/tools/install-kubectl-linux/).
 
 ### Manual Kubernetes inspection
 
@@ -158,7 +168,15 @@ The MCP transport URL is `https://VIYA_HOSTNAME/mcp`. The child proxy strips
 the `/mcp` prefix; the OAuth callback is `/mcp/auth/callback`.
 Do not infer full protocol success from discovery alone.
 
-When a rollout or proxy check fails:
+The updated deployment uses HTTP readiness at
+`/.well-known/oauth-authorization-server` on the internal port 8134. The public
+discovery verification waits up to `DISCOVERY_TIMEOUT=180` seconds per endpoint
+with `DISCOVERY_RETRY_INTERVAL=5` seconds between transient failures. HTTP
+502/503/504 and selected transient connection errors are retried, but TLS errors,
+other HTTP errors and invalid metadata fail. This does not retry OAuth client
+registration or invoke MCP tools.
+
+When a rollout, discovery or proxy check fails:
 
 ```bash
 kubectl -n viya logs -l app.kubernetes.io/name=sas-mcp-server \
@@ -168,17 +186,40 @@ kubectl -n viya describe pods -l app.kubernetes.io/name=sas-mcp-server
 
 Redact logs before sharing; they can contain sensitive information.
 
+For persistent HTTP 503, first run `bash script.sh --verify` (no cluster edits).
+To distinguish MCP application availability from ingress/network routing, with
+a compatible interactive kubectl, set the correct KUBECONFIG in both SSH
+terminals, then start a local-only port forward in one terminal:
+
+```bash
+kubectl -n viya port-forward svc/sas-mcp-server 18134:8134
+```
+
+In the other terminal:
+
+```bash
+curl -sS -i --connect-timeout 5 --max-time 15 \
+  http://127.0.0.1:18134/.well-known/oauth-authorization-server
+```
+
+A direct HTTP 200 with discovery JSON but a public 503 points toward Contour,
+Service network connectivity or proxy propagation. Connection refusal or an
+application error points toward pod readiness/runtime or the image configuration.
+Stop the port forward with Ctrl+C. Do not disable TLS on public requests or
+delete the OAuth client. If applying the updated manifest, expect a possible
+MCP pod restart; review the partial installation before running `bash script.sh`.
+
 | Symptom | Action |
 | --- | --- |
-| `kubectl: command not found` | Install with `script.sh` or use `/usr/local/bin/kubectl`; check PATH. |
+| `kubectl: command not found` | The installer bootstraps a temporary client. Install a compatible client separately for interactive commands. |
 | localhost:8080 refused | Export correct kubeconfig in parent shell; do not redeploy to fix it. |
-| Version skew | Install a compatible kubectl release; if not installed, set `KUBECTL_VERSION` and retry. |
+| Version skew | Automatic compatible client selection; unset an incompatible explicit pin or select a compatible official release. |
 | TLS certificate error | Confirm hostname and trusted CA; do not send credentials with disabled TLS verification. |
 | HTTPProxy Invalid | Inspect child route and root delegation for collisions or wrong backend. |
 | 404 at `/sas-mcp/mcp` | Use `/mcp` for this topology and inspect the child proxy. |
 | 401/403 | Check auth/authorization; unauthenticated MCP access is not expected to succeed. |
 | 405/406 | Use a client that supports Streamable HTTP and correct protocol headers. |
-| 502/503 | Check pod rollout, Service port and ready endpoints. |
+| 502/503/504 | Temporary failures are retried; if persistent, check rollout, readiness, Service port, ready endpoints, Contour status and direct port-forward discovery. |
 | OAuth client conflict | Admin must inspect existing `sas-mcp` metadata; script will not delete it. |
 | Discovery metadata mismatch | Check image version, prefix rewrite and OAuth settings; do not mark deployment successful. |
 | `OAuth: command not found` | Copy commands, not output or shell prompts. |

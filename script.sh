@@ -3,7 +3,8 @@
 set +x
 set -Eeuo pipefail
 umask 077
-cd -- "$(dirname -- "${BASH_SOURCE[0]}")"
+ROOT=$(dirname -- "${BASH_SOURCE[0]}")
+cd -- "$ROOT"
 ROOT=$PWD
 NS=viya
 NAME=sas-mcp-server
@@ -25,6 +26,8 @@ KUBECONFIG_FILE= VIYA_HOSTNAME= KUBECTL_VERSION= CA_CERT_FILE=
 MCP_IMAGE=ghcr.io/sassoftware/sas-mcp-server:latest
 PERSIST_KUBECONFIG=true
 ROLLOUT_TIMEOUT=300
+DISCOVERY_TIMEOUT=180
+DISCOVERY_RETRY_INTERVAL=5
 if [[ -f .env ]]; then
   while IFS= read -r line || [[ -n "$line" ]]; do
     line=${line%$'\r'}
@@ -33,7 +36,7 @@ if [[ -f .env ]]; then
     key=${BASH_REMATCH[1]}; value=${BASH_REMATCH[2]}
     if [[ ${#value} -ge 2 && ( "$value" == \"*\" || "$value" == \'*\' ) ]]; then value=${value:1:${#value}-2}; fi
     case "$key" in
-      KUBECONFIG_FILE|VIYA_HOSTNAME|KUBECTL_VERSION|CA_CERT_FILE|MCP_IMAGE|PERSIST_KUBECONFIG|ROLLOUT_TIMEOUT)
+      KUBECONFIG_FILE|VIYA_HOSTNAME|KUBECTL_VERSION|CA_CERT_FILE|MCP_IMAGE|PERSIST_KUBECONFIG|ROLLOUT_TIMEOUT|DISCOVERY_TIMEOUT|DISCOVERY_RETRY_INTERVAL)
         printf -v "$key" '%s' "$value";;
       *) die "Unknown .env key: $key";;
     esac
@@ -51,6 +54,8 @@ VIYA_HOSTNAME=${VIYA_HOSTNAME%/}
 KUBECONFIG_FILE=$(realpath -- "$KUBECONFIG_FILE")
 [[ "$PERSIST_KUBECONFIG" =~ ^(true|false)$ ]] || die 'PERSIST_KUBECONFIG must be true or false.'
 [[ "$ROLLOUT_TIMEOUT" =~ ^[1-9][0-9]*$ ]] || die 'ROLLOUT_TIMEOUT must be positive seconds.'
+[[ "$DISCOVERY_TIMEOUT" =~ ^[1-9][0-9]{0,4}$ ]] || die 'DISCOVERY_TIMEOUT must be a positive integer (at most 99999 seconds).'
+[[ "$DISCOVERY_RETRY_INTERVAL" =~ ^[1-9][0-9]{0,4}$ ]] || die 'DISCOVERY_RETRY_INTERVAL must be a positive integer (at most 99999 seconds).'
 [[ "$MCP_IMAGE" =~ ^ghcr\.io/sassoftware/sas-mcp-server(:[A-Za-z0-9_.-]+|@sha256:[a-f0-9]{64})$ ]] || die 'Use an official SAS MCP image tag or digest.'
 [[ -z "$KUBECTL_VERSION" || "$KUBECTL_VERSION" =~ ^v[0-9]+\.[0-9]+\.[0-9]+$ ]] || die 'KUBECTL_VERSION must be vX.Y.Z.'
 CURL_CA=()
@@ -60,13 +65,12 @@ if [[ -n "$CA_CERT_FILE" ]]; then
 fi
 BASE="https://$VIYA_HOSTNAME"
 export KUBECONFIG="$KUBECONFIG_FILE"
-export PATH="/usr/local/bin:$PATH"
 chmod 600 "$KUBECONFIG"
 TMP=$(mktemp -d)
 trap 'rm -rf -- "$TMP"' EXIT
 # Do not use -k or follow redirects for requests carrying credentials.
 http(){ curl --silent --show-error --connect-timeout 10 --max-time 60 "${CURL_CA[@]}" "$@"; }
-k(){ kubectl --namespace "$NS" "$@"; }
+k(){ "$KUBECTL_BIN" --namespace "$NS" "$@"; }
 need_sudo(){ command -v sudo >/dev/null || die 'sudo required for prerequisite installation.'; }
 log '1/8 Install missing prerequisites and print versions'
 packages=()
@@ -83,46 +87,131 @@ if ((${#packages[@]})); then
   else die 'Unsupported package manager. Install curl jq coreutils openssl ca-certificates manually.'
   fi
 fi
-if ! command -v kubectl >/dev/null; then
-  need_sudo
-  case "$(uname -m)" in x86_64) arch=amd64;; aarch64|arm64) arch=arm64;; *) die 'Unsupported CPU architecture.';; esac
-  version=${KUBECTL_VERSION:-$(curl -fsSL --connect-timeout 10 --max-time 60 https://dl.k8s.io/release/stable.txt)}
-  [[ "$version" =~ ^v[0-9]+\.[0-9]+\.[0-9]+$ ]] || die 'Unexpected kubectl release.'
+# Use the existing client when compatible. Otherwise download an official,
+# checksum-verified client into this run's private temporary directory.
+# Never replace the system kubectl or require sudo for a kubectl download.
+release_fetch(){ curl --fail --silent --show-error --location --proto '=https' --proto-redir '=https' --connect-timeout 10 --max-time 120 "$@"; }
+download_kubectl(){
+  local version=$1 arch url dir sha
+  [[ "$version" =~ ^v[0-9]+\.[0-9]+\.[0-9]+$ ]] || die "Unexpected kubectl release: $version"
+  case "$(uname -m)" in x86_64) arch=amd64;; aarch64|arm64) arch=arm64;; *) die 'Unsupported CPU architecture for kubectl download.';; esac
+  dir="$TMP/$version"
+  mkdir -p -- "$dir"
   url="https://dl.k8s.io/release/$version/bin/linux/$arch"
-  curl -fsSL --connect-timeout 10 --max-time 120 "$url/kubectl" -o "$TMP/kubectl"
-  curl -fsSL --connect-timeout 10 --max-time 60 "$url/kubectl.sha256" -o "$TMP/kubectl.sha256"
-  (cd "$TMP"; printf '%s  kubectl\n' "$(cat kubectl.sha256)" | sha256sum --check)
-  sudo install -m 0755 "$TMP/kubectl" /usr/local/bin/kubectl
-  hash -r
+  log "Download official kubectl $version ($arch) for this invocation"
+  release_fetch "$url/kubectl" -o "$dir/kubectl" || die "Cannot download kubectl $version; check access to dl.k8s.io."
+  release_fetch "$url/kubectl.sha256" -o "$dir/kubectl.sha256" || die "Cannot download checksum for $version."
+  sha=$(cat "$dir/kubectl.sha256")
+  [[ "$sha" =~ ^[a-fA-F0-9]{64}$ ]] || die 'Invalid official kubectl checksum.'
+  (cd "$dir"; printf '%s  kubectl\n' "$sha" | sha256sum --check) || die 'kubectl checksum verification failed.'
+  chmod 700 "$dir/kubectl"
+  KUBECTL_BIN="$dir/kubectl"
+  [[ $("$KUBECTL_BIN" version --client -o json | jq -er '.clientVersion.gitVersion') == "$version" ]] ||
+    die 'Downloaded kubectl could not run or reported an unexpected version.'
+}
+version_json(){
+  local versions client server
+  if versions=$("$KUBECTL_BIN" --request-timeout=30s version -o json) &&
+     jq -e '.clientVersion.gitVersion and .serverVersion.gitVersion' <<<"$versions" >/dev/null; then
+    printf '%s\n' "$versions"
+  else
+    # A newer/older bootstrap client may report skew. Try the read-only
+    # API /version route with the same kubeconfig, TLS and authentication.
+    client=$("$KUBECTL_BIN" version --client -o json) || return 1
+    server=$("$KUBECTL_BIN" --request-timeout=30s get --raw=/version) || return 1
+    jq -n --argjson c "$client" --argjson s "$server" '{clientVersion:$c.clientVersion,serverVersion:$s}'
+  fi
+}
+compatible(){
+  jq -e '
+    def minor: .minor|capture("(?<n>^[0-9]+)").n|tonumber;
+    .clientVersion as $c|.serverVersion as $s|
+    ($c.major == $s.major) and ((($c|minor)-($s|minor))|fabs <= 1)
+  ' <<<"$1" >/dev/null
+}
+KUBECTL_BIN=$(type -P kubectl || true)
+if [[ -n "$KUBECTL_VERSION" ]]; then
+  installed_version=
+  if [[ -n "$KUBECTL_BIN" ]]; then
+    installed_version=$("$KUBECTL_BIN" version --client -o json | jq -er '.clientVersion.gitVersion') || installed_version=
+  fi
+  [[ "$installed_version" == "$KUBECTL_VERSION" ]] || download_kubectl "$KUBECTL_VERSION"
+elif [[ -z "$KUBECTL_BIN" ]]; then
+  bootstrap=$(release_fetch https://dl.k8s.io/release/stable.txt) || die 'Cannot get bootstrap kubectl version; set KUBECTL_VERSION or install kubectl manually.'
+  download_kubectl "$bootstrap"
 fi
-kubectl version --client
 curl --version | sed -n '1p'
 jq --version
 base64 --version | sed -n '1p'
 openssl version
 
 log '2/8 Validate cluster, context, version skew, namespace and ingress hostname'
-kubectl config current-context
-kubectl config get-contexts
-api=$(kubectl config view --minify -o jsonpath='{.clusters[0].cluster.server}')
+"$KUBECTL_BIN" config current-context
+"$KUBECTL_BIN" config get-contexts
+api=$("$KUBECTL_BIN" config view --minify -o jsonpath='{.clusters[0].cluster.server}')
 [[ "$api" == https://* && "$api" != https://localhost* && "$api" != https://127.0.0.1* ]] || die 'Unexpected Kubernetes API endpoint.'
 printf 'API server: %s\n' "$api"
-versions=$(kubectl --request-timeout=30s version -o json)
+versions=$(version_json) || die 'Cannot determine Kubernetes API version; check kubeconfig, API access and credentials.'
 printf '%s\n' "$versions" | jq '{client:.clientVersion.gitVersion,server:.serverVersion.gitVersion}'
-jq -e '
-  def minor: .minor|capture("(?<n>^[0-9]+)").n|tonumber;
-  .clientVersion as $c|.serverVersion as $s|
-  ($c.major == $s.major) and ((($c|minor)-($s|minor))|fabs <= 1)
-' <<<"$versions" >/dev/null || die 'kubectl must be within one minor version of the API server. Install a compatible version and retry.'
+# Validate the reported server major/minor before using it in a release URL.
+server_minor=$(jq -er '.serverVersion | "\(.major).\(.minor|capture("(?<n>^[0-9]+)").n)"' <<<"$versions") ||
+  die 'Cannot parse Kubernetes API server major/minor version.'
+[[ "$server_minor" =~ ^[0-9]+\.[0-9]+$ ]] || die 'Unexpected Kubernetes server major/minor version.'
+if ! compatible "$versions"; then
+  [[ -z "$KUBECTL_VERSION" ]] || die 'Configured KUBECTL_VERSION is incompatible with the API server; unset it for automatic selection or set a compatible version.'
+  log "kubectl version skew detected; select the latest stable patch in server minor $server_minor"
+  version=$(release_fetch "https://dl.k8s.io/release/stable-$server_minor.txt") ||
+    die "Cannot find stable kubectl for $server_minor; set KUBECTL_VERSION to a compatible official version."
+  [[ "$version" == "v$server_minor."* ]] || die 'Official release lookup returned an unexpected minor version.'
+  download_kubectl "$version"
+  versions=$(version_json) || die 'Cannot query API server with the replacement kubectl.'
+  printf '%s\n' "$versions" | jq '{client:.clientVersion.gitVersion,server:.serverVersion.gitVersion}'
+  compatible "$versions" || die 'Replacement kubectl still exceeds supported version skew; check cluster versions.'
+fi
+printf 'Using kubectl: %s (system installation unchanged)\n' "$KUBECTL_BIN"
+"$KUBECTL_BIN" version --client
 k get pods --request-timeout=30s >/dev/null
 root_json=$(k get httpproxy "$ROOT_PROXY" -o json)
 jq -e --arg host "$VIYA_HOSTNAME" '.spec.virtualhost.fqdn == $host' <<<"$root_json" >/dev/null ||
   die 'Root HTTPProxy hostname does not match VIYA_HOSTNAME. No deployment attempted.'
-printf 'Target: %s / namespace %s / %s\n' "$(kubectl config current-context)" "$NS" "$BASE"
+printf 'Target: %s / namespace %s / %s\n' "$("$KUBECTL_BIN" config current-context)" "$NS" "$BASE"
 if jq -e --arg n "$NAME" 'any(.spec.includes[]?; .name==$n)' <<<"$root_json" >/dev/null; then
   jq -e --arg n "$NAME" --arg ns "$NS" 'any(.spec.includes[]?; .name==$n and ((.namespace // $ns)==$ns) and ((.conditions // [])|length==0))' <<<"$root_json" >/dev/null ||
     die 'Existing MCP include has unexpected namespace or conditions.'
 fi
+
+discovery_get(){
+  local path=$1 dest=$2 deadline=$((SECONDS + DISCOVERY_TIMEOUT)) remaining attempt=0
+  local code rc reason delay request_timeout
+  while (( SECONDS < deadline )); do
+    remaining=$((deadline - SECONDS))
+    (( remaining > 0 )) || break
+    request_timeout=$((remaining < 30 ? remaining : 30))
+    attempt=$((attempt + 1))
+    rc=0
+    code=$(http --max-time "$request_timeout" -o "$dest" -w '%{http_code}' "$BASE$path") || rc=$?
+    if (( rc == 0 )); then
+      case "$code" in
+        200) printf 'Discovery HTTP 200: %s (attempt %s)\n' "$path" "$attempt"; return 0;;
+        502|503|504) reason="HTTP $code";;
+        *) die "Discovery $BASE$path returned HTTP $code; not transient. Check proxy routes and MCP image.";;
+      esac
+    else
+      case "$rc" in
+        7|28|52|55|56) reason="curl exit $rc (HTTP ${code:-unknown})";;
+        *) die "Discovery $BASE$path failed with curl exit $rc (HTTP ${code:-unknown}); check TLS, DNS and connectivity.";;
+      esac
+    fi
+    printf 'Discovery %s: %s (attempt %s); waiting for MCP/ingress.\n' "$path" "$reason" "$attempt" >&2
+    remaining=$((deadline - SECONDS))
+    (( remaining > 0 )) || break
+    delay=$((remaining < DISCOVERY_RETRY_INTERVAL ? remaining : DISCOVERY_RETRY_INTERVAL))
+    sleep "$delay"
+  done
+  printf 'Inspect: kubectl -n %s get pods,svc; kubectl -n %s get endpointslices -l kubernetes.io/service-name=%s\n' "$NS" "$NS" "$NAME" >&2
+  printf 'Inspect: kubectl -n %s describe httpproxy %s; kubectl -n %s logs deployment/%s --tail=100 (redact sensitive data before sharing)\n' "$NS" "$NAME" "$NS" "$NAME" >&2
+  die "Discovery $BASE$path did not become available within ${DISCOVERY_TIMEOUT}s (last result: ${reason:-timeout}). Retry with bash script.sh --verify after investigation."
+}
 
 verify(){
   log 'Verify deployment, ready pod, Service, EndpointSlices and Contour routes'
@@ -131,8 +220,14 @@ verify(){
   k get pods -l "app.kubernetes.io/name=$NAME"
   k get svc "$NAME"
   k get endpointslices -l "kubernetes.io/service-name=$NAME"
-  k get endpointslices -l "kubernetes.io/service-name=$NAME" -o json |
-    jq -e 'any(.items[]?.endpoints[]?; .conditions.ready == true)' >/dev/null || die 'No ready MCP backend endpoints.'
+  local endpoint_deadline=$((SECONDS + ROLLOUT_TIMEOUT)) endpoints
+  until
+    endpoints=$(k get endpointslices -l "kubernetes.io/service-name=$NAME" --request-timeout=15s -o json) &&
+      jq -e 'any(.items[]?.endpoints[]?; .conditions.ready == true)' <<<"$endpoints" >/dev/null
+  do
+    (( SECONDS < endpoint_deadline )) || die 'No ready MCP backend endpoints; inspect readiness, Service selector and pod logs.'
+    sleep 2
+  done
   # Contour updates status asynchronously.
   local proxy j ready i
   for proxy in "$ROOT_PROXY" "$NAME"; do
@@ -152,7 +247,7 @@ verify(){
   log 'Verify OAuth/OIDC discovery over trusted HTTPS'
   local path
   for path in /.well-known/openid-configuration/mcp /.well-known/oauth-authorization-server/mcp; do
-    http --fail "$BASE$path" > "$TMP/discovery.json"
+    discovery_get "$path" "$TMP/discovery.json"
     jq -e --arg b "$BASE/mcp" '
       .issuer==$b and .authorization_endpoint==($b+"/authorize") and
       .token_endpoint==($b+"/token") and .registration_endpoint==($b+"/register") and
@@ -160,7 +255,7 @@ verify(){
       (.token_endpoint_auth_methods_supported|index("none")!=null)
     ' "$TMP/discovery.json" >/dev/null || die "Unexpected discovery metadata at $path."
   done
-  http --fail "$BASE/.well-known/oauth-protected-resource/mcp" > "$TMP/resource.json"
+  discovery_get /.well-known/oauth-protected-resource/mcp "$TMP/resource.json"
   jq -e --arg b "$BASE/mcp" '.resource==$b and (.authorization_servers|index($b)!=null)' "$TMP/resource.json" >/dev/null ||
     die 'Protected-resource metadata does not match MCP URL.'
   # No MCP methods or SAS programs are invoked. An unauthenticated initialize

@@ -11,7 +11,7 @@ This repository automates the server-side steps of the supplied [setup guide](Vi
 Before starting the five-step installation:
 
 1. Start your SAS Viya Engage server and wait until the environment is fully running and SAS Viya is accessible. The deployment script does not start the Engage environment.
-2. Create a main folder on your Windows computer: `C:\Users\YOUR_USER\viya-engage\` (replace `YOUR_USER` with your Windows account name).
+2. Create a main folder on your Windows computer: `C:\Users\YOUR_USER\Viya_Engage\` (replace `YOUR_USER` with your Windows account name).
 3. Download the environment-specific connection assets from your SAS Viya Engage reservation and save them in that main folder:
    - **Jumphost server details** — IP address or hostname, SSH username (normally `jumpuser`) and connection instructions; save the downloaded details or a local copy. Replace 'JUMPHOST_IP'.
    - **SSH private key** — for example, `viya-engage-Private Key.txt`.
@@ -24,10 +24,10 @@ Keep all connection assets outside the Git repository subfolder. Never commit th
 
 ### 1. Download the GitHub repository
 
-Create one main folder on your Windows computer: "C:\Users\YOUR_USER\viya-engage". Replace `YOUR_USER` with your Windows account name in all examples. Keep the repository, downloaded ZIP and environment-issued credentials under this main folder, with credentials **outside** the repository.
+Create one main folder on your Windows computer: "C:\Users\YOUR_USER\Viya_Engage". Replace `YOUR_USER` with your Windows account name in all examples. Keep the repository, downloaded ZIP and environment-issued credentials under this main folder, with credentials **outside** the repository.
 
 ```powershell
-$localRoot = "C:\Users\YOUR_USER\viya-engage"
+$localRoot = "C:\Users\YOUR_USER\Viya_Engage"
 New-Item -ItemType Directory -Force -Path $localRoot | Out-Null
 Set-Location -LiteralPath $localRoot
 ```
@@ -37,7 +37,7 @@ Download the [main branch ZIP](https://github.com/mvescauriaga/MCP_on_Viya_Engag
 Expected local layout:
 
 ```text
-C:\Users\YOUR_USER\viya-engage\
+C:\Users\YOUR_USER\Viya_Engage\
 ├── MCP_on_Viya_Engage-main.zip         # downloaded main branch archive
 ├── viya-engage-jumphost-details.txt # connection details; example filename, local only
 ├── viya-engage-Private Key.txt      # environment-issued SSH key; local only
@@ -50,19 +50,21 @@ C:\Users\YOUR_USER\viya-engage\
     ├── README.md
     ├── script.sh
     ├── VALIDATION.md
-    └── Viya_Engage_MCP_Setup_Guide.md
+    ├── Viya_Engage_MCP_Setup_Guide.md
+    └── tests/
+        └── test_installer.py
 ```
 
-The repository path is `C:\Users\YOUR_USER\viya-engage\MCP_on_Viya_Engage-main`. Do not initialize Git in the parent `viya-engage` folder or upload that entire folder to GitHub.
+The repository path is `C:\Users\YOUR_USER\Viya_Engage\MCP_on_Viya_Engage-main`. Do not initialize Git in the parent `Viya_Engage` folder or upload that entire folder to GitHub.
 
 ### 2. SSH to the Engage jumphost
 
 In a local Windows PowerShell terminal (replace the sample paths and IP address):
 
 ```powershell
-$localRoot = "C:\Users\sphmre\OneDrive - SAS\0_VM\Projects\Viya_Engage\viya-a81mg9m1rh"
-$key = Join-Path $localRoot 'viya-a81mg9m1rh-Private Key.txt'
-$jump = 'jumpuser@128.203.192.106'
+$localRoot = "C:\Users\YOUR_USER\Viya_Engage"
+$key = Join-Path $localRoot 'viya-engage-Private Key.txt'
+$jump = 'jumpuser@JUMPHOST_IP'
 if (-not (Test-Path -LiteralPath $key -PathType Leaf)) { throw 'SSH key not found' }
 ```
 
@@ -104,7 +106,7 @@ Verify the server fingerprint with the environment owner before accepting it. On
 In a **second local PowerShell terminal**, set the variables again and copy the extracted repository. Do not include any credentials in that folder.
 
 ```powershell
-$localRoot = "C:\Users\YOUR_USER\viya-engage"
+$localRoot = "C:\Users\YOUR_USER\Viya_Engage"
 $key = Join-Path $localRoot 'viya-engage-Private Key.txt'
 $jump = 'jumpuser@JUMPHOST_IP'
 $repo = Join-Path $localRoot 'MCP_on_Viya_Engage-main'
@@ -146,7 +148,7 @@ VIYA_HOSTNAME=https://viya-your-instance.engage.sas.com
 bash script.sh
 ```
 
-Run as `jumpuser`, **not** `sudo bash script.sh`. The installer uses `sudo` only if missing prerequisites must be installed. If a sudo password is required, enter it locally. No automatic VM reboot occurs.
+Run as `jumpuser`, **not** `sudo bash script.sh`. The installer uses `sudo` only if missing OS packages must be installed. It uses an invocation-local, checksum-verified kubectl when the system client is missing or incompatible. If a sudo password is required, enter it locally. No automatic VM reboot occurs.
 
 After a successful run, the output prints:
 
@@ -161,12 +163,15 @@ Open a new SSH session or run `source ~/.bashrc` for subsequent interactive kube
 
 - Existing running Engage instance; namespace `viya`, Contour `sas-httpproxy-root`, `sas-consul-client` Secret, authorized Kubernetes and SASLogon administrative access.
 - Linux Bash on the jumphost; outbound access to package mirrors, `dl.k8s.io`, Engage HTTPS and cluster API. The cluster must be able to pull the GHCR image.
-- `kubectl`, `curl`, `jq`, `base64` (coreutils), `sha256sum`, `openssl` and trusted CA certificates. Missing tools are installed with apt/dnf/yum or the official kubectl binary; the binary checksum is verified. Standard Linux shell utilities are assumed.
-- Use a kubectl release within one minor version of the cluster API server. If missing, the script selects the stable release unless `KUBECTL_VERSION` is set. If skew fails, install the compatible release and retry; the script does not replace an existing binary automatically.
+- `kubectl`, `curl`, `jq`, `base64` (coreutils), `sha256sum`, `openssl` and trusted CA certificates. Missing OS tools are installed with apt/dnf/yum; an official kubectl binary is downloaded only when needed and its SHA-256 checksum is verified. Standard Linux shell utilities are assumed.
+- **Automatic kubectl compatibility:** the script detects the cluster version, reuses a compatible installed client (within ±1 minor version), or downloads the latest official stable patch for the API server minor. For example, a v1.38 client against a v1.36 server triggers a v1.36.x download. If no client exists, it bootstraps with the stable release before checking the server. The downloaded binary is verified with the official SHA-256 checksum, used only for the current invocation and cleaned up at exit. It does not replace the system binary or require sudo. For older clusters or restricted internet access, install a compatible client manually or set the optional `KUBECTL_VERSION=vX.Y.Z` pin; an incompatible explicit pin is rejected. The jump host must be able to execute programs from its temporary directory.
+- **Interactive kubectl:** the temporary client does not change your parent shell PATH or system kubectl. For manual diagnostics use an independently installed compatible client; `bash script.sh --verify` always performs its own compatibility check.
 - System TLS trust is required. `CA_CERT_FILE` can specify a trusted PEM for curl requests to Engage, but it does not change the pod or desktop trust stores.
 - `MCP_IMAGE`: defaults to the original official `:latest` image; pin a known-good official tag/digest for reproducible deployments. `IfNotPresent` can reuse an already cached tag.
 - `PERSIST_KUBECONFIG`: defaults to `true`; set `false` for multiple-cluster jump hosts or to avoid editing `~/.bashrc`. The script replaces only its managed block and backs up the file if changed.
-- `ROLLOUT_TIMEOUT`: defaults to 300 seconds per rollout/readiness wait.
+- `ROLLOUT_TIMEOUT`: defaults to 300 seconds per rollout/readiness wait; also bounds the wait for ready Service endpoints (plus an individual API request).
+- `DISCOVERY_TIMEOUT`: defaults to 180 seconds **per discovery endpoint**. Temporary HTTP 502/503/504 and selected transient connection errors are retried; authentication, non-transient HTTP errors, TLS failures and incorrect metadata still cause failure.
+- `DISCOVERY_RETRY_INTERVAL`: defaults to 5 seconds between discovery attempts. No retries are added to credential-bearing OAuth registration calls.
 
 Optional modes:
 
@@ -182,16 +187,16 @@ The last form overrides the two required `.env` values. `--check` and `--verify`
 
 | Stage | Automated action |
 | --- | --- |
-| 1 | Install missing prerequisites; print kubectl, curl, jq, base64 and OpenSSL versions |
-| 2 | Set kubeconfig/PATH; validate context, API server, version skew, pods and root ingress hostname |
+| 1 | Install missing OS prerequisites; select or bootstrap kubectl; print curl, jq, base64 and OpenSSL versions |
+| 2 | Set kubeconfig; detect API version, select and checksum-verify compatible kubectl if needed; validate context, pods and root ingress hostname |
 | 3 | Check Kubernetes RBAC, render manifest, server-side dry-run and trusted SASLogon HTTPS |
 | 4 | Read Consul token privately, request a bootstrap token, look up `sas-mcp` and create only if absent; reject incompatible existing configuration |
 | 5 | Generate a private random signing key in a Kubernetes Secret (or reuse a valid existing key) |
 | 6 | Apply Deployment, Service and HTTPProxy; wait for rollout; add root proxy include only if absent |
-| 7 | Check ready pods, endpoints, both proxies, OpenID/OAuth discovery and protected-resource metadata; print `/mcp` URL |
+| 7 | Check application readiness, ready endpoints, both proxies and discovery with bounded retries; validate metadata and print `/mcp` URL |
 | 8 | Optionally persist kubeconfig for new SSH sessions |
 
-The existing manifest's `/mcp` prefix rewrite, well-known routes, SASLogon callback `/mcp/auth/callback`, 8134 port, and one replica are retained. This is the Engage-specific topology from the supplied guide, not a generic replacement for the upstream Helm chart.
+The existing manifest's `/mcp` prefix rewrite, well-known routes, SASLogon callback `/mcp/auth/callback`, 8134 port, and one replica are retained. A Kubernetes HTTP readiness probe checks the internal OAuth discovery path on port 8134 before the pod is advertised as ready. This is the Engage-specific topology from the supplied guide, not a generic replacement for the upstream Helm chart.
 
 ## Deployment architecture
 
@@ -266,6 +271,10 @@ Only approve an intended low-impact test (e.g. list accessible SASHELP table nam
 
 ## Troubleshooting
 
+**Version skew:** the installer now selects a compatible temporary client automatically; if a configured pin is incompatible, remove or correct it. The system kubectl is untouched.
+
+**HTTP 502/503/504 during discovery:** the installer waits for the MCP application, ready endpoints and Contour, then retries the exact public discovery URL for up to `DISCOVERY_TIMEOUT` per endpoint. A persistent 503 is not marked as success. Use `bash script.sh --verify` first on an existing installation; it does not modify cluster resources. If it remains unavailable, inspect the pod, Service, EndpointSlices, HTTPProxy and redacted logs using the [setup guide](Viya_Engage_MCP_Setup_Guide.md#1116-verify-workload-ingress-discovery-and-transport). The guide also describes a local port-forward diagnostic that bypasses ingress. Re-run the full installer only after reviewing the partial deployment; doing so applies the new readiness probe and may restart an existing MCP pod.
+
 See the [setup guide](Viya_Engage_MCP_Setup_Guide.md) for commands, expected output, common failures and the desktop acceptance checklist.
 
 ## Repository layout
@@ -278,6 +287,7 @@ See the [setup guide](Viya_Engage_MCP_Setup_Guide.md) for commands, expected out
 | `Viya_Engage_MCP_Setup_Guide.md` | Detailed updated runbook |
 | `.gitignore`, `.gitattributes` | Exclude credentials and preserve Linux LF line endings |
 | `VALIDATION.md` | Local validation results and remaining live checks |
+| `tests/test_installer.py` | Offline mocked installer regression tests (optional; no live cluster required) |
 
 ## References
 
@@ -291,4 +301,4 @@ See the [setup guide](Viya_Engage_MCP_Setup_Guide.md) for commands, expected out
 
 ## Validation status
 
-See [VALIDATION.md](VALIDATION.md) for offline test results. The revised package is based on the supplied 11 December 2026 guide and original repository files. It is not a live-tested release against an Engage cluster. Run the preflight, deployment and manual OAuth/client acceptance on an approved test instance before sharing it as a validated installer.
+See [VALIDATION.md](VALIDATION.md) for offline test results. The revised package is based on the supplied 11 December 2026 guide and original repository files; the 23 December 2026 revision adds automatic client compatibility, application readiness and discovery retries. It is not a live-tested release against an Engage cluster. Run the preflight, deployment and manual OAuth/client acceptance on an approved test instance before sharing it as a validated installer.

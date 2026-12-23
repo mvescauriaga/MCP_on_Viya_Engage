@@ -116,6 +116,16 @@ spec:
           value: https://{{VIYA_HOSTNAME}}/mcp
         - name: FASTMCP_STREAMABLE_HTTP_PATH
           value: "/"
+        # The internal discovery path is the backend target of the Contour rewrite.
+        # Do not advertise the pod as ready until the MCP HTTP application responds.
+        readinessProbe:
+          httpGet:
+            path: /.well-known/oauth-authorization-server
+            port: http
+            scheme: HTTP
+          periodSeconds: 5
+          timeoutSeconds: 3
+          failureThreshold: 3
         resources:
           limits:
             cpu: 500m
