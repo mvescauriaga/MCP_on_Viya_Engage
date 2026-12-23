@@ -24,7 +24,7 @@ Keep all connection assets outside the Git repository subfolder. Never commit th
 
 ### 1. Download the GitHub repository
 
-Create one main folder on your Windows computer: `C:\Users\YOUR_USER\viya-engage`. Replace `YOUR_USER` with your Windows account name in all examples. Keep the repository, downloaded ZIP and environment-issued credentials under this main folder, with credentials **outside** the repository.
+Create one main folder on your Windows computer: "C:\Users\YOUR_USER\viya-engage". Replace `YOUR_USER` with your Windows account name in all examples. Keep the repository, downloaded ZIP and environment-issued credentials under this main folder, with credentials **outside** the repository.
 
 ```powershell
 $localRoot = "C:\Users\YOUR_USER\viya-engage"
