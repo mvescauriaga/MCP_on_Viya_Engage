@@ -11,7 +11,7 @@ This repository automates the server-side steps of the supplied [setup guide](Vi
 Before starting the five-step installation:
 
 1. Start your SAS Viya Engage server and wait until the environment is fully running and SAS Viya is accessible. The deployment script does not start the Engage environment.
-2. Create a main folder on your Windows computer: `C:\Users\YOUR_USER\viya-engag\` (replace `YOUR_USER` with your Windows account name).
+2. Create a main folder on your Windows computer: `C:\Users\YOUR_USER\viya-engage\` (replace `YOUR_USER` with your Windows account name).
 3. Download the environment-specific connection assets from your SAS Viya Engage reservation and save them in that main folder:
    - **Jumphost server details** — IP address or hostname, SSH username (normally `jumpuser`) and connection instructions; save the downloaded details or a local copy.
    - **SSH private key** — for example, `viya-engage-Private Key.txt`.
